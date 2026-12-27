@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MBot Wiring Diagram</title>
+<meta name="claude:search" content="Wiring diagram for an MBot control board: which wire of each Pololu encoder gear motor goes on which pin of the M0, M1 and M2 motor ports, and how 3-wire hobby servos plug into the 4-pin SV servo headers. Drawn like silkscreen on a blue circuit board, with wire colours on each pin and a short checklist for bringing the board back up.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: a bench reference card; blunt, exact, nothing extra.
+IDEA: the board's own silkscreen: white lettering on solder-mask blue, wires drawn onto the pins.
+PICTURE: the motor-port edge of the board with every wire landing on its pin, then the servo header block.
+COLOUR and TYPE: PCB blue field, white silkscreen, real wire colours; Barlow Condensed headings, Barlow body.
+LAYOUT: one column; warning strip, motor ports, servo header, bring-up steps.
+*/
+:root{color-scheme:light dark;--bg:light-dark(#f3f6fb,#0b1526);--ink:light-dark(#0d1a2e,#e6edf8);--pcb:#1c4f9c;--pcb2:#163f7d;--silk:#f4f7ff;--muted:light-dark(#4a5a73,#9fb0c9);--warn:#c62828}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+h1,h2{font-family:"Barlow Condensed",Barlow,sans-serif;line-height:1.05;text-wrap:balance;margin:0 0 10px}
+h1{font-size:clamp(32px,5vw,48px)}h2{font-size:28px;margin-top:4px}
+p{max-width:70ch;margin:6px 0}
+.alert{background:var(--warn);color:#fff;padding:14px max(5vw,16px)}
+.alert .wrap{display:flex;gap:14px;flex-wrap:wrap;align-items:baseline}
+.alert b{font-family:"Barlow Condensed",sans-serif;font-size:22px}
+.board{background:var(--pcb);color:var(--silk);border-radius:14px;padding:clamp(12px,2vw,24px);box-shadow:inset 0 0 0 3px var(--pcb2)}
+.board svg{display:block;width:100%;height:auto}
+figure{margin:16px 0 0}figcaption{color:var(--muted);font-size:15px;margin-top:10px;max-width:80ch}
+.scroll{overflow-x:auto}
+.scroll .board{min-width:760px}
+table{border-collapse:collapse;width:100%;margin-top:14px;font-size:16px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid color-mix(in srgb,var(--ink) 15%,transparent)}
+th{font-weight:600;color:var(--muted)}
+.sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:6px;border:1px solid #0004}
+ol{padding-left:22px;max-width:75ch}li{margin:8px 0}
+.two{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:800px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted)}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div class="alert"><div class="wrap"><b>Right now the Pico is not showing up over USB.</b><span>Both motors are dead because the Pico isn't running, not because of the motors. Most likely a wire on 3V3/GND is shorting the board's 3.3 V supply. Unplug both motor cables first (steps at the bottom).</span></div></div>
+
+<section class="band"><div class="wrap">
+<h1>MBot control board wiring</h1>
+<p>Looking down at the board with the motor-port edge toward you. Taken from the official MBot Control Board pinout and matches the "ENC2 3V3 GND" printing on your board.</p>
+
+<h2>Motor ports: 3 × 6 pins along the edge</h2>
+<div class="scroll"><div class="board">
+<svg id="mot" viewBox="0 0 1100 300" role="img" aria-label="Motor ports M2, M1, M0 from left to right. Each port's six pins, left to right: encoder B white, encoder A yellow, 3V3 blue, GND green, motor red, motor black. M0 is the left wheel, M1 the right wheel, M2 unused."></svg>
+</div></div>
+<figure><figcaption>M0 (right end, "J7") is the <b>left wheel</b>, M1 (middle) is the <b>right wheel</b>, M2 stays empty. Every port uses the same order: white, yellow, blue, green, red, black.</figcaption></figure>
+
+<table class="stack">
+<thead><tr><th>Pin (left → right)</th><th>Signal</th><th>Pololu 25D wire</th><th>If you get it wrong</th></tr></thead>
+<tbody id="mt"></tbody>
+</table>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap two">
+<div>
+<h2>Servo header: SV3 SV2 SV1 SV0</h2>
+<div class="board">
+<svg id="sv" viewBox="0 0 520 380" role="img" aria-label="Servo header seen from the front: four columns SV3, SV2, SV1, SV0. Rows from the back: DIR (leave empty), signal, 6V, GND nearest the labels. Flywheel servos on SV2 and SV3: orange on signal, red on 6V, brown on GND. SV0 and SV1 empty."></svg>
+</div>
+<figure><figcaption>Each SV has 4 pins; a servo uses 3. The back pin (DIR) is a motor direction line, so leave it empty. Brown goes on the pin nearest the "SVx" label.</figcaption></figure>
+</div>
+<div>
+<h2>Rules that keep it alive</h2>
+<ol>
+<li><b>Nothing on SV0 or SV1.</b> They are the drive motors' speed pins.</li>
+<li><b>Blue and green are the dangerous pair.</b> Blue is 3V3, green is GND. Swapped or shifted by one pin, they short the 3.3 V rail and the Pico dies until it's removed.</li>
+<li><b>Count pins from the port's edge.</b> Plugging a 6-wire bundle one pin off puts every wire on the wrong signal and can land a motor lead on 3V3.</li>
+<li>Red ↔ black swapped only reverses that wheel. Fixed in software.</li>
+<li>White ↔ yellow swapped only reverses the encoder count. Fixed in software.</li>
+<li>Servo power is always 6.5 V. The VMOT jumper only sets drive-motor voltage: put it on 12 V for full speed.</li>
+</ol>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>Bring it back up</h2>
+<ol>
+<li>Unplug the battery. Unplug <b>both</b> motor cables from the board.</li>
+<li>Power on with no motors connected. The Pico should appear; check with <code>ssh mbot@192.168.2.2 lsusb | grep 2e8a</code> (or ask Claude to check).</li>
+<li>If it still doesn't appear, check the USB-C cable between the Pi and the Pico, then press REBOOT on the board.</li>
+<li>Power off, plug in <b>M0 only</b> using the table above, power on and confirm the Pico is still there. Then the same for <b>M1</b>.</li>
+<li>Wheels off the ground, then test each one: <code>ssh mbot@192.168.2.2 python3 ~/mbot_ros/motor_test.py 0</code> (left) and <code>… 1</code> (right).</li>
+</ol>
+</div></section>
+
+<script>
+{
+const W={white:'#f5f5f5',yellow:'#f2c80f',blue:'#2f6fe0',green:'#1f9d55',red:'#e03131',black:'#111',orange:'#f08c00',brown:'#7a4a2a'};
+const PINS=[['ENC B','white'],['ENC A','yellow'],['3V3','blue'],['GND','green'],['MOT','red'],['MOT','black']];
+const PORTS=[['M2','unused',false],['M1','right wheel',true],['M0','left wheel',true]];
+const NOTE=['Encoder count backwards (fixable)','Encoder count backwards (fixable)','Shorts 3.3 V: Pico dies','Shorts 3.3 V: Pico dies','Wheel spins backwards (fixable)','Wheel spins backwards (fixable)'];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let m='', x0=40, gap=50, portW=6*gap+30;
+PORTS.forEach(([name,role,used],pi)=>{
+  const px=x0+pi*(portW+20);
+  m+=`<rect x="${px-14}" y="150" width="${6*gap-8}" height="48" rx="6" fill="#0d0f14"/>`;
+  m+=`<text x="${px+2.5*gap-14}" y="262" fill="#fff" font-size="22" font-weight="700" text-anchor="middle" font-family="Barlow Condensed,sans-serif">${name}</text>`;
+  m+=`<text x="${px+2.5*gap-14}" y="286" fill="#cfe0ff" font-size="15" text-anchor="middle">${role}</text>`;
+  PINS.forEach(([lab,col],i)=>{
+    const cx=px+i*gap+10;
+    if(used){m+=`<path d="M${cx} 8 C ${cx} 60, ${cx} 100, ${cx} 162" stroke="${W[col]}" stroke-width="9" fill="none" stroke-linecap="round"/>`;
+      m+=`<path d="M${cx} 8 C ${cx} 60, ${cx} 100, ${cx} 162" stroke="#0005" stroke-width="1" fill="none" transform="translate(4 0)"/>`;}
+    m+=`<rect x="${cx-9}" y="165" width="18" height="18" rx="2" fill="#c9a24a"/><rect x="${cx-4}" y="170" width="8" height="8" fill="#6b5420"/>`;
+    m+=`<text x="${cx}" y="${i%2?236:218}" fill="#fff" font-size="13" text-anchor="middle">${lab}</text>`;
+  });
+});
+m+=`<text x="1075" y="180" fill="#cfe0ff" font-size="14" text-anchor="end">J7</text>`;
+document.getElementById('mot').innerHTML=m;
+
+document.getElementById('mt').innerHTML=PINS.map(([lab,col],i)=>`<tr><td>${i+1}</td><td>${esc(lab)}</td><td><span class="sw" style="background:${W[col]}"></span>${col}</td><td>${esc(NOTE[i])}</td></tr>`).join('');
+
+let s='';const cols=['SV3','SV2','SV1','SV0'],rows=['DIR','signal','6V','GND'],wire={SV3:['','orange','red','brown'],SV2:['','orange','red','brown']};
+const sx=150,sy=60,g=88,rg=62;
+rows.forEach((r,ri)=>{s+=`<text x="${sx-30}" y="${sy+ri*rg+6}" fill="#fff" font-size="16" text-anchor="end">${r}</text>`});
+cols.forEach((c,ci)=>{
+  const cx=sx+ci*g;
+  rows.forEach((r,ri)=>{const cy=sy+ri*rg,w=(wire[c]||[])[ri];
+    s+=`<rect x="${cx-11}" y="${cy-11}" width="22" height="22" rx="3" fill="#c9a24a"/>`;
+    if(w)s+=`<circle cx="${cx}" cy="${cy}" r="14" fill="${W[w]}" stroke="#0007" stroke-width="2"/>`;});
+  s+=`<text x="${cx}" y="${sy+4*rg+8}" fill="#fff" font-size="20" font-weight="700" text-anchor="middle" font-family="Barlow Condensed,sans-serif">${c}</text>`;
+  s+=`<text x="${cx}" y="${sy+4*rg+32}" fill="#cfe0ff" font-size="14" text-anchor="middle">${c==='SV3'?'flywheel B':c==='SV2'?'flywheel A':'EMPTY'}</text>`;
+  if(!wire[c])s+=`<line x1="${cx-22}" y1="${sy-22}" x2="${cx+22}" y2="${sy+3*rg+22}" stroke="#ff8a8a" stroke-width="3"/>`;
+});
+s+=`<text x="${sx-30}" y="${sy-28}" fill="#cfe0ff" font-size="13" text-anchor="end">back</text><text x="${sx-30}" y="${sy+3*rg+30}" fill="#cfe0ff" font-size="13" text-anchor="end">front</text>`;
+document.getElementById('sv').innerHTML=s;
+}
+</script>
+</body>
+</html>

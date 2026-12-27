@@ -1,0 +1,177 @@
+diff --git a/lib/pico-sdk b/lib/pico-sdk
+index 7344b08..2e6142b 160000
+--- a/lib/pico-sdk
++++ b/lib/pico-sdk
+@@ -1 +1 @@
+-Subproject commit 7344b08c3f8ad34efcd7895b84c676abcf6feaf5
++Subproject commit 2e6142b15b8a75c1227dd3edbe839193b2bf9041-dirty
+diff --git a/src/mbot_channels.h b/src/mbot_channels.h
+index 363bef1..04d76f0 100644
+--- a/src/mbot_channels.h
++++ b/src/mbot_channels.h
+@@ -22,7 +22,8 @@ enum message_topics{
+     MBOT_MOTOR_VEL = 232,
+     MBOT_MOTOR_PWM = 233,
+     MBOT_VEL = 234,
+-    MBOT_BALBOT_FEEDBACK = 236
++    MBOT_BALBOT_FEEDBACK = 236,
++    MBOT_SERVO_CMD = 240   // flywheel servos: mbot_motor_pwm_t, pwm[0]/pwm[1] in [-1, 1]
+ };
+ 
+ #endif
+diff --git a/src/mbot_classic.c b/src/mbot_classic.c
+index 22bd290..fce435d 100644
+--- a/src/mbot_classic.c
++++ b/src/mbot_classic.c
+@@ -18,6 +18,16 @@ static bool enable_pwm_lpf = true;
+ rc_filter_t mbot_left_pwm_lpf;
+ rc_filter_t mbot_right_pwm_lpf;
+ 
++// Flywheel servos (continuous rotation) on the servo headers.
++// NOTE: SV0/SV1 share pins with the M0/M1 drive motors, so the flywheels must use SV2/SV3.
++#define FLYWHEEL_SERVO_A        2         // SV2 (GPIO 12)
++#define FLYWHEEL_SERVO_B        3         // SV3 (GPIO 20)
++#define SERVO_NEUTRAL_US        1500
++#define SERVO_RANGE_US          1000      // +/-1.0 command -> 500..2500 us (full 270 deg on 270-deg servos)
++#define SERVO_CMD_TIMEOUT_US    250000    // stop if no MBOT_SERVO_CMD for 250 ms
++static uint32_t _servo_pulse_from_cmd(float cmd);
++static void mbot_update_servos(void);
++
+ 
+ // Forward declaration for internal helper function
+ int mbot_init_pico(void);
+@@ -112,6 +122,8 @@ bool mbot_loop(repeating_timer_t *rt)
+         // write the PWMs to serial
+         comms_write_topic(MBOT_MOTOR_PWM, &mbot_motor_pwm);
+     }
++    mbot_update_servos();
++
+     // comparing current pico time against the last successful communication timestamp(global_pico_time)
+     uint64_t timeout = to_us_since_boot(get_absolute_time()) - global_pico_time;
+     if(timeout > MBOT_TIMEOUT_US){
+@@ -138,8 +150,15 @@ int main()
+     int validate_status = validate_mbot_classic_FRAM_data(&params, MOT_L, MOT_R, MOT_UNUSED);
+     if (validate_status < 0)
+     {
+-        printf("Failed to validate FRAM Data! Error code: %d\n", validate_status);
+-        return -1;
++        // No calibration stored on this board: fall back to rough defaults so the
++        // robot can still be driven. Run mbot_calibrate_classic for proper values.
++        printf("Failed to validate FRAM Data! Error code: %d -- USING UNCALIBRATED DEFAULTS\n", validate_status);
++        for (int i = 0; i < 3; i++) {
++            params.motor_polarity[i] = 1;
++            params.encoder_polarity[i] = 1;
++            params.slope_pos[i] = 0.075f;  params.itrcpt_pos[i] = 0.08f;
++            params.slope_neg[i] = 0.075f;  params.itrcpt_neg[i] = -0.08f;
++        }
+     }
+ 
+     sleep_ms(3000);
+@@ -189,6 +208,13 @@ int mbot_init_hardware(void){
+     printf("initializinging encoders...\n");
+     mbot_encoder_init();
+ 
++    // Initialize flywheel servos (no pulses = servos idle until commanded)
++    printf("initializing flywheel servos...\n");
++    mbot_servo_init(FLYWHEEL_SERVO_A);
++    mbot_servo_init(FLYWHEEL_SERVO_B);
++    mbot_servo_send_pulse_us(FLYWHEEL_SERVO_A, 0);
++    mbot_servo_send_pulse_us(FLYWHEEL_SERVO_B, 0);
++
+     // Initialize LED
+     printf("Starting heartbeat LED...\n");
+     gpio_init(LED_PIN);
+@@ -302,3 +328,25 @@ void print_mbot_params(const mbot_params_t* params) {
+     printf("Negative Slope: %f %f %f\n", params->slope_neg[0], params->slope_neg[1], params->slope_neg[2]);
+     printf("Negative Intercept: %f %f %f\n", params->itrcpt_neg[0], params->itrcpt_neg[1], params->itrcpt_neg[2]);
+ }
++
++/**
++ * Map a [-1, 1] flywheel command to a continuous-servo pulse width.
++ * A command of exactly 0 sends no pulses at all, so the servo goes limp
++ * instead of creeping on a slightly-off neutral point.
++ */
++static uint32_t _servo_pulse_from_cmd(float cmd){
++    if (cmd != cmd || fabsf(cmd) < 0.01f) return 0;   // NaN or ~0 -> off
++    if (cmd > 1.0f) cmd = 1.0f;
++    if (cmd < -1.0f) cmd = -1.0f;
++    return (uint32_t)(SERVO_NEUTRAL_US + cmd * SERVO_RANGE_US);
++}
++
++static void mbot_update_servos(void){
++    uint64_t now = to_us_since_boot(get_absolute_time());
++    bool fresh = (last_servo_cmd_us != 0) && (now - last_servo_cmd_us < SERVO_CMD_TIMEOUT_US)
++                 && (global_comms_status == COMMS_OK);
++    float a = fresh ? mbot_servo_cmd.pwm[0] : 0.0f;
++    float b = fresh ? mbot_servo_cmd.pwm[1] : 0.0f;
++    mbot_servo_send_pulse_us(FLYWHEEL_SERVO_A, _servo_pulse_from_cmd(a));
++    mbot_servo_send_pulse_us(FLYWHEEL_SERVO_B, _servo_pulse_from_cmd(b));
++}
+diff --git a/src/mbot_classic.h b/src/mbot_classic.h
+index 47fec3a..7c33087 100644
+--- a/src/mbot_classic.h
++++ b/src/mbot_classic.h
+@@ -9,6 +9,7 @@
+ #include <mbot/motor/motor.h>
+ #include <mbot/encoder/encoder.h>
+ #include <mbot/motor/motor.h>
++#include <mbot/servo/servo.h>
+ #include <mbot/defs/mbot_pins.h>
+ #include <mbot/defs/mbot_params.h>
+ #include <mbot/fram/fram.h>
+diff --git a/src/mbot_comms.c b/src/mbot_comms.c
+index fec83fa..a7b326b 100644
+--- a/src/mbot_comms.c
++++ b/src/mbot_comms.c
+@@ -12,6 +12,8 @@ serial_mbot_motor_pwm_t mbot_motor_pwm_cmd = {0};
+ serial_mbot_motor_vel_t mbot_motor_vel_cmd = {0};
+ serial_timestamp_t mbot_received_time = {0};
+ serial_mbot_balbot_feedback_t mbot_balbot_feedback = {0};
++serial_mbot_motor_pwm_t mbot_servo_cmd = {0};
++volatile uint64_t last_servo_cmd_us = 0;
+ 
+ void register_topics()
+ {
+@@ -22,6 +24,7 @@ void register_topics()
+     comms_register_topic(MBOT_MOTOR_PWM_CMD, sizeof(serial_mbot_motor_pwm_t), (Deserialize)&mbot_motor_pwm_t_deserialize, (Serialize)&mbot_motor_pwm_t_serialize, (MsgCb)mbot_motor_pwm_cmd_cb);
+     comms_register_topic(MBOT_MOTOR_VEL_CMD, sizeof(serial_mbot_motor_vel_t), (Deserialize)&mbot_motor_vel_t_deserialize, (Serialize)&mbot_motor_vel_t_serialize, (MsgCb)mbot_motor_vel_cmd_cb);
+     comms_register_topic(MBOT_VEL_CMD, sizeof(serial_twist2D_t), (Deserialize)&twist2D_t_deserialize, (Serialize)&twist2D_t_serialize, (MsgCb)mbot_vel_cmd_cb);
++    comms_register_topic(MBOT_SERVO_CMD, sizeof(serial_mbot_motor_pwm_t), (Deserialize)&mbot_motor_pwm_t_deserialize, (Serialize)&mbot_motor_pwm_t_serialize, (MsgCb)mbot_servo_cmd_cb);
+ 
+     // Published Topics
+     comms_register_topic(MBOT_ODOMETRY, sizeof(serial_pose2D_t), (Deserialize)&pose2D_t_deserialize, (Serialize)&pose2D_t_serialize, NULL);
+@@ -88,4 +91,9 @@ void mbot_motor_pwm_cmd_cb(serial_mbot_motor_pwm_t *msg)
+ {
+     memcpy(&mbot_motor_pwm_cmd, msg, sizeof(serial_mbot_motor_pwm_t));
+     drive_mode = MODE_MOTOR_PWM;
+-}
+\ No newline at end of file
++}
++void mbot_servo_cmd_cb(serial_mbot_motor_pwm_t *msg)
++{
++    memcpy(&mbot_servo_cmd, msg, sizeof(serial_mbot_motor_pwm_t));
++    last_servo_cmd_us = to_us_since_boot(get_absolute_time());
++}
+diff --git a/src/mbot_comms.h b/src/mbot_comms.h
+index a4f55a9..38e405c 100644
+--- a/src/mbot_comms.h
++++ b/src/mbot_comms.h
+@@ -30,6 +30,9 @@ extern serial_mbot_motor_pwm_t mbot_motor_pwm_cmd;
+ extern serial_mbot_motor_vel_t mbot_motor_vel_cmd;
+ extern serial_timestamp_t mbot_received_time;
+ extern serial_mbot_balbot_feedback_t mbot_balbot_feedback;
++extern serial_mbot_motor_pwm_t mbot_servo_cmd;
++// pico time (us since boot) of the last servo command, for the servo watchdog
++extern volatile uint64_t last_servo_cmd_us;
+ 
+ enum drive_modes
+ {
+@@ -52,6 +55,7 @@ void reset_odometry_cb(serial_pose2D_t *msg);
+ void mbot_vel_cmd_cb(serial_twist2D_t *msg);
+ void mbot_motor_vel_cmd_cb(serial_mbot_motor_vel_t *msg);
+ void mbot_motor_pwm_cmd_cb(serial_mbot_motor_pwm_t *msg);
++void mbot_servo_cmd_cb(serial_mbot_motor_pwm_t *msg);
+ 
+ // others
+ void register_topics();
+?? cmake.log

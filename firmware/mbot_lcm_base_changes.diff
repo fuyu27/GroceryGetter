@@ -1,0 +1,61 @@
+diff --git a/mbot_lcm_serial/include/mbot_lcm_serial/lcm_config.h b/mbot_lcm_serial/include/mbot_lcm_serial/lcm_config.h
+index c7f8794..9954271 100644
+--- a/mbot_lcm_serial/include/mbot_lcm_serial/lcm_config.h
++++ b/mbot_lcm_serial/include/mbot_lcm_serial/lcm_config.h
+@@ -20,6 +20,7 @@
+ #define MBOT_ENCODERS_RESET_CHANNEL "MBOT_ENCODERS_RESET"
+ #define MBOT_APRILTAG_ARRAY_CHANNEL "MBOT_APRILTAG_ARRAY"
+ #define MBOT_BALBOT_FEEDBACK_CHANNEL "MBOT_BALBOT_FEEDBACK"
++#define MBOT_SERVO_CMD_CHANNEL "MBOT_SERVO_CMD"
+ 
+ /////// serial channels //////
+ enum message_topics{
+@@ -37,7 +38,8 @@ enum message_topics{
+     MBOT_MOTOR_PWM = 233,
+     MBOT_VEL = 234,
+     MBOT_APRILTAG_ARRAY = 235,
+-    MBOT_BALBOT_FEEDBACK = 236
++    MBOT_BALBOT_FEEDBACK = 236,
++    MBOT_SERVO_CMD = 240
+ };
+ 
+ #endif // LCM_CONFIG_H
+diff --git a/mbot_lcm_serial/src/lcm_serial_server_main.c b/mbot_lcm_serial/src/lcm_serial_server_main.c
+index 57789ba..1a9e25d 100644
+--- a/mbot_lcm_serial/src/lcm_serial_server_main.c
++++ b/mbot_lcm_serial/src/lcm_serial_server_main.c
+@@ -99,6 +99,18 @@ static void mbot_motor_pwm_cmd_lcm_handler(const lcm_recv_buf_t* rbuf, const cha
+     comms_write_topic(MBOT_MOTOR_PWM_CMD, &to_send);
+ }
+ 
++static void mbot_servo_cmd_lcm_handler(const lcm_recv_buf_t* rbuf, const char* channel,
++                                   const mbot_lcm_msgs_mbot_motor_pwm_t* msg, void* _user)
++{
++    serial_mbot_motor_pwm_t to_send = {0};
++    to_send.utime = msg->utime;
++    to_send.pwm[0] = msg->pwm[0];
++    to_send.pwm[1] = msg->pwm[1];
++    to_send.pwm[2] = msg->pwm[2];
++    comms_set_topic_data(MBOT_SERVO_CMD, &to_send, sizeof(serial_mbot_motor_pwm_t));
++    comms_write_topic(MBOT_SERVO_CMD, &to_send);
++}
++
+ static void mbot_motor_vel_cmd_lcm_handler(const lcm_recv_buf_t* rbuf, const char* channel,
+                                    const mbot_lcm_msgs_mbot_motor_vel_t* msg, void* _user)
+ {
+@@ -244,6 +256,7 @@ void register_topics()
+     comms_register_topic(MBOT_ODOMETRY_RESET,  sizeof(serial_pose2D_t), (Deserialize)&pose2D_t_deserialize, (Serialize)&pose2D_t_serialize, NULL);
+     comms_register_topic(MBOT_ENCODERS_RESET, sizeof(serial_mbot_encoders_t), (Deserialize)&mbot_encoders_t_deserialize, (Serialize)&mbot_encoders_t_serialize, NULL);
+     comms_register_topic(MBOT_MOTOR_PWM_CMD, sizeof(serial_mbot_motor_pwm_t), (Deserialize)&mbot_motor_pwm_t_deserialize, (Serialize)&mbot_motor_pwm_t_serialize, NULL);
++    comms_register_topic(MBOT_SERVO_CMD, sizeof(serial_mbot_motor_pwm_t), (Deserialize)&mbot_motor_pwm_t_deserialize, (Serialize)&mbot_motor_pwm_t_serialize, NULL);
+     comms_register_topic(MBOT_MOTOR_VEL_CMD, sizeof(serial_mbot_motor_vel_t), (Deserialize)&mbot_motor_vel_t_deserialize, (Serialize)&mbot_motor_vel_t_serialize, NULL);
+     comms_register_topic(MBOT_VEL_CMD, sizeof(serial_twist2D_t), (Deserialize)&twist2D_t_deserialize, (Serialize)&twist2D_t_serialize, NULL);
+ 
+@@ -290,6 +303,7 @@ void subscribe_lcm(lcm_t* lcm)
+     mbot_lcm_msgs_mbot_motor_pwm_t_subscribe(lcm, MBOT_MOTOR_PWM_CMD_CHANNEL, &mbot_motor_pwm_cmd_lcm_handler, NULL);
+     mbot_lcm_msgs_mbot_motor_vel_t_subscribe(lcm, MBOT_MOTOR_VEL_CMD_CHANNEL, &mbot_motor_vel_cmd_lcm_handler, NULL);
+     mbot_lcm_msgs_twist2D_t_subscribe(lcm, MBOT_VEL_CMD_CHANNEL, &mbot_vel_cmd_lcm_handler, NULL);
++    mbot_lcm_msgs_mbot_motor_pwm_t_subscribe(lcm, MBOT_SERVO_CMD_CHANNEL, &mbot_servo_cmd_lcm_handler, NULL);
+ }
+ 
+ int configure_serial(int ser_dev){

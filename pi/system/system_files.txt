@@ -1,0 +1,181 @@
+===== /etc/systemd/system/mbot-ros-bridge.service
+[Unit]
+Description=MBot ROS 2 <-> LCM bridge (/cmd_vel, /flywheel_cmd, /odom)
+After=mbot-lcm-serial.service network-online.target
+Wants=mbot-lcm-serial.service
+
+[Service]
+User=mbot
+ExecStart=/bin/bash -c 'source /opt/ros/jazzy/setup.bash && exec python3 /home/mbot/mbot_ros/lcm_bridge.py'
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+===== /etc/systemd/system/mbot-bridge.service
+[Unit]
+Description=MBot Bridge Server service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Restart=on-failure
+RestartSec=5
+ExecStart=/usr/bin/python3 -m mbot_bridge.server --log-file /var/log/mbot/mbot_bridge.log --discard-msgs 5
+User=root
+
+[Install]
+WantedBy=network-online.target
+===== /etc/systemd/system/mbot-lcm-serial.service
+[Unit]
+Description=LCM Serial Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+PIDFile=/run/mbot_lcm_serial.pid
+ExecStart=/usr/local/bin/lcm_serial_server --PIDFile /run/mbot_lcm_serial.pid
+Restart=always
+RestartSec=5
+#User=mbot
+#Group=mbot
+
+[Install]
+WantedBy=graphical.target
+===== /etc/udev/rules.d/50-mbot.rules
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="000b", GOTO="mbot_interfaces"
+GOTO="mbot_end"
+LABEL="mbot_interfaces"
+ATTRS{bInterfaceNumber}=="00", ATTRS{interface}=="Board CDC 2x", SYMLINK+="mbot_tty", MODE="0666"
+ATTRS{bInterfaceNumber}=="02", ATTRS{interface}=="Board CDC 2x", SYMLINK+="mbot_lcm", MODE="0666"
+LABEL="mbot_end"
+===== /usr/local/etc/mbot_start_networking.sh
+#!/bin/bash
+# MBot startup, trimmed (2026-12-07): no networking changes at all.
+# Wi-Fi/Ethernet are left to NetworkManager as configured. This only starts
+# the Pico control board according to `autostart` in /boot/firmware/mbot_config.txt.
+# Original script: /usr/local/etc/mbot_start_networking.sh.bak-2026-12-07
+
+log_file="/var/log/mbot/mbot_start_networking.log"
+mkdir -p "$(dirname "$log_file")"
+echo "===== $(date '+%Y-%m-%d %H:%M:%S') =====" | tee -a "$log_file"
+
+model=$(tr -d '\0' </proc/device-tree/model)
+if [[ "$model" == *"Raspberry Pi 5"* ]]; then
+    GPIO_CHIP="gpiochip4"
+elif [[ "$model" == *"Raspberry Pi 4"* ]]; then
+    GPIO_CHIP="gpiochip0"
+else
+    echo "ERROR: Unknown hardware: $model" | tee -a "$log_file"
+    exit 1
+fi
+BTLD_PIN=4
+RUN_PIN=17
+
+autostart=$(grep -E '^autostart=' /boot/firmware/mbot_config.txt 2>/dev/null | cut -d= -f2 | tr -d '[:space:]')
+case "${autostart:-run}" in
+    run)
+        gpioset "$GPIO_CHIP" "$RUN_PIN"=0
+        gpioset "$GPIO_CHIP" "$BTLD_PIN"=1
+        sleep 0.1
+        gpioset "$GPIO_CHIP" "$RUN_PIN"=1
+        echo "Pico started (autostart=run)" | tee -a "$log_file"
+        ;;
+    bootload)
+        gpioset "$GPIO_CHIP" "$BTLD_PIN"=0
+        gpioset "$GPIO_CHIP" "$RUN_PIN"=0
+        sleep 0.1
+        gpioset "$GPIO_CHIP" "$RUN_PIN"=1
+        echo "Pico in bootloader (autostart=bootload)" | tee -a "$log_file"
+        ;;
+    disable)
+        gpioset "$GPIO_CHIP" "$BTLD_PIN"=1
+        gpioset "$GPIO_CHIP" "$RUN_PIN"=0
+        echo "Pico held in reset (autostart=disable)" | tee -a "$log_file"
+        ;;
+    *)
+        echo "Bad autostart value: $autostart (use run, bootload or disable)" | tee -a "$log_file"
+        ;;
+esac
+===== /etc/netplan/90-NM-626dd384-8b3d-3690-9511-192b2c79b3fd.yaml
+network:
+  version: 2
+  ethernets:
+    eth0:
+      renderer: NetworkManager
+      match: {}
+      dhcp4: false
+      addresses:
+      - "192.168.2.2/24"
+      dhcp6: true
+      networkmanager:
+        uuid: "626dd384-8b3d-3690-9511-192b2c79b3fd"
+        name: "netplan-eth0"
+        passthrough:
+          connection.autoconnect-retries: "0"
+          ipv4.never-default: "true"
+          ipv6.may-fail: "true"
+          proxy._: ""
+===== /boot/firmware/config.txt
+[all]
+arm_64bit=1
+kernel=vmlinuz
+cmdline=cmdline.txt
+initramfs initrd.img followkernel
+
+# Enable the audio output, I2C and SPI interfaces on the GPIO header. As these
+# parameters related to the base device-tree they must appear *before* any
+# other dtoverlay= specification
+dtparam=audio=on
+dtparam=i2c_arm=on
+dtparam=spi=on
+
+# Comment out the following line if the edges of the desktop appear outside
+# the edges of your display
+disable_overscan=1
+
+# If you have issues with audio, you may try uncommenting the following line
+# which forces the HDMI output into HDMI mode instead of DVI (which doesn't
+# support audio output)
+#hdmi_drive=2
+
+# Enable the KMS ("full" KMS) graphics overlay, leaving GPU memory as the
+# default (the kernel is in control of graphics memory with full KMS)
+dtoverlay=vc4-kms-v3d
+disable_fw_kms_setup=1
+
+# Autoload overlays for any recognized cameras or displays that are attached
+# to the CSI/DSI ports. Please note this is for libcamera support, *not* for
+# the legacy camera stack
+camera_auto_detect=1
+display_auto_detect=1
+
+# Config settings specific to arm64
+dtoverlay=dwc2
+
+[pi4]
+max_framebuffers=2
+arm_boost=1
+
+[pi3+]
+# Use a smaller contiguous memory area, specifically on the 3A+ to avoid an
+# OOM oops on boot. The 3B+ is also affected by this section, but it shouldn't
+# cause any issues on that board
+dtoverlay=vc4-kms-v3d,cma-128
+
+[pi02]
+# The Zero 2W is another 512MB board which is occasionally affected by the same
+# OOM oops on boot.
+dtoverlay=vc4-kms-v3d,cma-128
+
+[cm4]
+# Enable the USB2 outputs on the IO board (assuming your CM4 is plugged into
+# such a board)
+dtoverlay=dwc2,dr_mode=host
+
+[all]
+
+[all]
+# MBot: keep Pico RUN (GPIO17) and BOOTSEL (GPIO4) high so the control board runs at boot
+gpio=4,17=op,dh

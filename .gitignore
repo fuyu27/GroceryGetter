@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+esp32_io/build/
+*.uf2
+*.bin
+*.elf
+*.map
+cmake.log
