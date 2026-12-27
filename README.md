@@ -1,7 +1,7 @@
 # GroceryGetter
 
 Robot built on an MBot Classic: a Raspberry Pi 4 (Ubuntu 24.04, ROS 2 Jazzy)
-plus the MBot control board (Raspberry Pi Pico), flywheel intake, and a pneumatic piston,
+plus Raspberry Pi Pico control board, flywheel intake, and a pneumatic piston,
 with an ESP32 as an extra USB I/O board.
 
 ## Architecture
