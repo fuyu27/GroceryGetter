@@ -93,6 +93,8 @@ The intake went through three rounds: wedge and scoop shapes on a whiteboard (wh
 
 # Software and electronics
 
+The full build and operations guide (networking, services, firmware, MOSFET wiring, troubleshooting, status) is in [`docs/GUIDE.md`](docs/GUIDE.md).
+
 ## Architecture
 
 ```
@@ -124,7 +126,7 @@ Pi ──USB── ESP32 (esp32_io.py)  ─► 6 servos, 8 MOSFET/PWM outs, 5 AD
 
 ## Teleop keys (`mac/teleop.py`)
 
-`u i o / m , .` drive · `J` intake · `L` output · `K` (hold) compressor ·
+`u i o / m , .` drive · `J` intake · `L` output · `K` (hold) compressor · `H` (hold) solenoid valve ·
 `q/z w/x e/c` speed · `- =` flywheel speed · Space stop · Esc quit
 
 ```

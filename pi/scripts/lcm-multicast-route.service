@@ -1,0 +1,13 @@
+[Unit]
+Description=Multicast route on lo so LCM works with no network
+After=network-pre.target
+Before=mbot-lcm-serial.service mbot-bridge.service mbot-ros-bridge.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/ip link set lo multicast on
+ExecStart=-/usr/sbin/ip route add 224.0.0.0/4 dev lo metric 1000
+
+[Install]
+WantedBy=multi-user.target

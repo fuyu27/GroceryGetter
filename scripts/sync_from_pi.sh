@@ -19,7 +19,7 @@ rsync "${OPTS[@]}" --include='*.py' --include='*.sh' --include='*.service' --exc
 rsync "${OPTS[@]}" --include='*.sh' --include='*.ino' --exclude='*' "$P:esp32_io/" esp32_io/
 mkdir -p pi/scripts
 rsync "${OPTS[@]}" "$P:setup_home_wifi.sh" "$P:fix_lcm_route.sh" "$P:flash_pico.sh" \
-  "$P:lcm-multicast-route.service" pi/scripts/ 2>/dev/null || true
+  "$P:lcm-multicast-route.service" "$P:fix_ros_on_network_change.sh" "$P:gg_test.py" "$P:gg_solenoid.py" pi/scripts/ 2>/dev/null || true
 
 # Firmware: the fork's changed source files + a diff against upstream.
 mkdir -p firmware/src

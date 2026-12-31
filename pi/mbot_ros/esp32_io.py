@@ -10,6 +10,11 @@ Commands latch: the last value is resent at 10 Hz, which also feeds the ESP32's
 500 ms watchdog (if this node or USB dies, the ESP32 turns everything off).
 Set a channel back to 0 to turn it off.
 
+LCM (so the websocket teleop on the Mac can reach it):
+  channel ESP32_OUT_CMD, type mbot_motor_pwm_t: pwm[0] -> out0 (solenoid), hold-to-run.
+  Output is on while pwm[0] > 0.5 and turns off 0.3 s after the last such message.
+  It ORs with the latched ROS value, so /esp32/out0 still works.
+
 Example:
   ros2 topic pub --once /esp32/out0 std_msgs/Float32 "{data: 1.0}"
   ros2 topic pub --once /esp32/servo0 std_msgs/Float32 "{data: 1500.0}"
@@ -22,14 +27,20 @@ import os
 import threading
 import time
 
+import os as _os
+_os.environ["ROS_AUTOMATIC_DISCOVERY_RANGE"] = "LOCALHOST"  # multicast is routed to lo for LCM; DDS discovery must stay on localhost
+import lcm
 import rclpy
 import serial
+from mbot_lcm_msgs.mbot_motor_pwm_t import mbot_motor_pwm_t
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from std_msgs.msg import Float32, Float32MultiArray
 
 N_SERVO, N_OUT = 6, 8
 FLASH_LOCK = os.path.expanduser("~/esp32_io/.flashing")
+LCM_URL = "udpm://239.255.76.67:7667?ttl=1"
+HOLD_TIMEOUT = 0.3
 
 
 def find_port():
@@ -54,7 +65,14 @@ class Esp32IO(Node):
         for i in range(N_OUT):
             self.create_subscription(Float32, f"esp32/out{i}", lambda m, i=i: self.set_out(i, m.data), 10)
         self.analog_pub = self.create_publisher(Float32MultiArray, "esp32/analog", 10)
+        # Hold-to-run commands from LCM (Mac teleop): channel index -> (on, time)
+        self.hold = {}
+        self.sent_out = [None] * N_OUT
+        self.lc = lcm.LCM(LCM_URL)
+        self.lc.subscribe("ESP32_OUT_CMD", self.on_lcm_out)
+        threading.Thread(target=self.lcm_loop, daemon=True).start()
         self.create_timer(0.1, self.tick)
+        self.create_timer(0.05, self.update_hold)
         threading.Thread(target=self.reader, daemon=True).start()
 
     # --- commands ---
@@ -64,7 +82,32 @@ class Esp32IO(Node):
 
     def set_out(self, i, d):
         self.out[i] = 0.0 if d != d else max(0.0, min(1.0, float(d)))
-        self.send(f"O {i} {self.out[i]:.3f}")
+        self.send(f"O {i} {self.effective_out(i):.3f}")
+
+    def on_lcm_out(self, _ch, data):
+        m = mbot_motor_pwm_t.decode(data)
+        now = time.monotonic()
+        for i, v in enumerate(m.pwm[:N_OUT]):
+            self.hold[i] = (v == v and v > 0.5, now)
+
+    def lcm_loop(self):
+        while rclpy.ok():
+            self.lc.handle_timeout(100)
+
+    def effective_out(self, i):
+        on, t = self.hold.get(i, (False, 0.0))
+        held = on and time.monotonic() - t < HOLD_TIMEOUT
+        return max(self.out[i], 1.0 if held else 0.0)
+
+    def update_hold(self):
+        # Push hold changes immediately instead of waiting for the 10 Hz resend.
+        for i in range(N_OUT):
+            v = self.effective_out(i)
+            if v != self.sent_out[i]:
+                self.sent_out[i] = v
+                self.send(f"O {i} {v:.3f}")
+                if i in self.hold:
+                    self.get_logger().info(f"out{i} {'ON' if v else 'off'}")
 
     def send(self, line):
         with self.lock:
@@ -86,7 +129,7 @@ class Esp32IO(Node):
             self.open()
             return
         lines = [f"S {i} {v:.0f}" for i, v in enumerate(self.servo)] + \
-                [f"O {i} {v:.3f}" for i, v in enumerate(self.out)]
+                [f"O {i} {self.effective_out(i):.3f}" for i in range(N_OUT)]
         self.send("\n".join(lines))
 
     # --- serial port ---

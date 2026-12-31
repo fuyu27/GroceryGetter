@@ -10,16 +10,19 @@ small window on the laptop and streams commands to the bridge websocket.
      u i o     u/o forward arcs, i forward
      m , .     m/. backward arcs, , back
   J (hold)     flywheels: intake
-  K (hold)     compressor (MOSFET on Pi GPIO26, fills the piston)
+  K (hold)     compressor (MOSFET on Pi GPIO26)
+  H (hold)     solenoid valve (ESP32 out0); hold H + K to raise the arm, release to drop
   L (hold)     flywheels: output
   q/z w/x e/c  all / linear / turn speed +-10%
   - / =        flywheel speed down / up
   Space        stop everything
   Esc          quit (sends stop first)
 
-Usage:  .venv/bin/python teleop.py [host]      (default host 192.168.2.2)
+Usage:  .venv/bin/python teleop.py [host]      (default: cable 192.168.2.2, else mbot330-uniq.local)
 """
 import json
+import os
+import socket
 import sys
 import time
 import warnings
@@ -28,7 +31,22 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)  # websockets syn
 import pygame
 from websockets.sync.client import connect
 
-HOST = sys.argv[1] if len(sys.argv) > 1 else "192.168.2.2"
+def _pick_host():
+    # Cable first, then home Wi-Fi by name, then the last Wi-Fi IP mbot_ssh.sh saw.
+    try:
+        cached = open(os.path.expanduser("~/.mbot_last_ip")).read().split()
+    except OSError:
+        cached = []
+    for h in ["192.168.2.2", "mbot330-uniq.local", *cached, "10.0.0.221"]:
+        try:
+            socket.create_connection((h, 5005), timeout=1.5).close()
+            return h
+        except OSError:
+            pass
+    return "192.168.2.2"
+
+
+HOST = sys.argv[1] if len(sys.argv) > 1 else _pick_host()
 URI = f"ws://{HOST}:5005"
 SEND_HZ = 30                 # firmware stops the flywheels after 250 ms without a command
 
@@ -61,9 +79,13 @@ def utime():
     return int(time.time() * 1e6)
 
 
+VALVE_CH = "ESP32_OUT_CMD"     # pwm[0] -> ESP32 out0 (solenoid), hold-to-run on the Pi side
+
+
 def send_stop(ws):
     publish(ws, DRIVE_CH, DRIVE_T, {"utime": utime(), "vx": 0.0, "vy": 0.0, "wz": 0.0})
     publish(ws, SERVO_CH, SERVO_T, {"utime": utime(), "pwm": [0.0, 0.0, 0.0]})
+    publish(ws, VALVE_CH, SERVO_T, {"utime": utime(), "pwm": [0.0, 0.0, 0.0]})
 
 
 def main():
@@ -77,6 +99,8 @@ def main():
     ws, last_try, status = None, 0.0, "connecting..."
     was_driving = False
     was_spinning = False
+    was_valve = False
+    valve_on_t = 0.0
 
     running = True
     while running:
@@ -111,7 +135,13 @@ def main():
             elif keys[pygame.K_l] and not keys[pygame.K_j]:
                 fly = -INTAKE_SIGN * fly_speed
 
+        valve = 1.0 if (keys[pygame.K_h] and not stop_all) else 0.0
+        if valve and not was_valve:
+            valve_on_t = time.time()
         air = 1.0 if (keys[pygame.K_k] and not stop_all) else 0.0
+        # Don't start the compressor in the same instant the solenoid pulls in (shared 3 A pack).
+        if air and valve and time.time() - valve_on_t < 0.2:
+            air = 0.0
 
         # (Re)connect to the bridge.
         if ws is None and time.time() - last_try > 1.0:
@@ -135,6 +165,9 @@ def main():
                     publish(ws, SERVO_CH, SERVO_T,
                             {"utime": utime(), "pwm": [fly, SERVO_B_SIGN * fly, air]})
                 was_spinning = spinning
+                if valve or was_valve:
+                    publish(ws, VALVE_CH, SERVO_T, {"utime": utime(), "pwm": [valve, 0.0, 0.0]})
+                was_valve = bool(valve)
             except Exception as e:
                 status = f"disconnected ({type(e).__name__})"
                 ws = None
@@ -147,9 +180,9 @@ def main():
             "",
             f"drive  vx={vx:+.2f}  wz={wz:+.2f}  (max {vx_max:.2f} / {wz_max:.1f})",
             f"flywheels: {mode:<6}  speed {fly_speed:.1f}  (- =)",
-            f"compressor: {'ON' if air else 'off'}  (hold K)",
+            f"compressor: {'ON' if air else 'off'}  (hold K)   valve: {'OPEN' if valve else 'closed'}  (hold H)",
             "",
-            "u i o / m , .  drive   J intake  K air  L output",
+            "u i o / m , .  drive   J in  L out  K air  H valve",
             "q/z w/x e/c speeds   Space stop   Esc quit",
             "Keep this window focused while driving.",
         ]

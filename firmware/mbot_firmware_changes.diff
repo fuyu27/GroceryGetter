@@ -1,10 +1,3 @@
-diff --git a/lib/pico-sdk b/lib/pico-sdk
-index 7344b08..2e6142b 160000
---- a/lib/pico-sdk
-+++ b/lib/pico-sdk
-@@ -1 +1 @@
--Subproject commit 7344b08c3f8ad34efcd7895b84c676abcf6feaf5
-+Subproject commit 2e6142b15b8a75c1227dd3edbe839193b2bf9041-dirty
 diff --git a/src/mbot_channels.h b/src/mbot_channels.h
 index 363bef1..04d76f0 100644
 --- a/src/mbot_channels.h
@@ -20,15 +13,16 @@ index 363bef1..04d76f0 100644
  
  #endif
 diff --git a/src/mbot_classic.c b/src/mbot_classic.c
-index 22bd290..fce435d 100644
+index 22bd290..41d57cb 100644
 --- a/src/mbot_classic.c
 +++ b/src/mbot_classic.c
-@@ -18,6 +18,16 @@ static bool enable_pwm_lpf = true;
+@@ -18,6 +18,17 @@ static bool enable_pwm_lpf = true;
  rc_filter_t mbot_left_pwm_lpf;
  rc_filter_t mbot_right_pwm_lpf;
  
 +// Flywheel servos (continuous rotation) on the servo headers.
-+// NOTE: SV0/SV1 share pins with the M0/M1 drive motors, so the flywheels must use SV2/SV3.
++// NOTE: SV0/SV1 share pins with M0/M1 and SV2/SV3 with M2/M3: M2/M3 must stay unused.
++// Compressor is on a MOSFET driven by Pi GPIO26 (lcm_bridge.py reads MBOT_SERVO_CMD pwm[2]).
 +#define FLYWHEEL_SERVO_A        2         // SV2 (GPIO 12)
 +#define FLYWHEEL_SERVO_B        3         // SV3 (GPIO 20)
 +#define SERVO_NEUTRAL_US        1500
@@ -40,7 +34,7 @@ index 22bd290..fce435d 100644
  
  // Forward declaration for internal helper function
  int mbot_init_pico(void);
-@@ -112,6 +122,8 @@ bool mbot_loop(repeating_timer_t *rt)
+@@ -112,6 +123,8 @@ bool mbot_loop(repeating_timer_t *rt)
          // write the PWMs to serial
          comms_write_topic(MBOT_MOTOR_PWM, &mbot_motor_pwm);
      }
@@ -49,7 +43,7 @@ index 22bd290..fce435d 100644
      // comparing current pico time against the last successful communication timestamp(global_pico_time)
      uint64_t timeout = to_us_since_boot(get_absolute_time()) - global_pico_time;
      if(timeout > MBOT_TIMEOUT_US){
-@@ -138,8 +150,15 @@ int main()
+@@ -138,8 +151,15 @@ int main()
      int validate_status = validate_mbot_classic_FRAM_data(&params, MOT_L, MOT_R, MOT_UNUSED);
      if (validate_status < 0)
      {
@@ -67,7 +61,7 @@ index 22bd290..fce435d 100644
      }
  
      sleep_ms(3000);
-@@ -189,6 +208,13 @@ int mbot_init_hardware(void){
+@@ -189,6 +209,13 @@ int mbot_init_hardware(void){
      printf("initializinging encoders...\n");
      mbot_encoder_init();
  
@@ -81,7 +75,7 @@ index 22bd290..fce435d 100644
      // Initialize LED
      printf("Starting heartbeat LED...\n");
      gpio_init(LED_PIN);
-@@ -302,3 +328,25 @@ void print_mbot_params(const mbot_params_t* params) {
+@@ -302,3 +329,25 @@ void print_mbot_params(const mbot_params_t* params) {
      printf("Negative Slope: %f %f %f\n", params->slope_neg[0], params->slope_neg[1], params->slope_neg[2]);
      printf("Negative Intercept: %f %f %f\n", params->itrcpt_neg[0], params->itrcpt_neg[1], params->itrcpt_neg[2]);
  }
@@ -174,4 +168,3 @@ index a4f55a9..38e405c 100644
  
  // others
  void register_topics();
-?? cmake.log

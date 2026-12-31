@@ -1,0 +1,12 @@
+[Unit]
+Description=ESP32 I/O board ROS 2 node (/esp32/servoN, /esp32/outN, /esp32/analog)
+After=network.target
+
+[Service]
+User=mbot
+ExecStart=/bin/bash -c "source /opt/ros/jazzy/setup.bash && exec python3 /home/mbot/mbot_ros/esp32_io.py"
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
